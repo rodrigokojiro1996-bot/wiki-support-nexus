@@ -11,7 +11,7 @@
 # ---------------------------------------------------------------------------------------------------------------
 # Etapa 1 · frontend: compila o React. Nada desta etapa vai para a imagem final além de frontend/dist.
 # ---------------------------------------------------------------------------------------------------------------
-FROM node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1 AS frontend
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS frontend
 
 WORKDIR /src
 
