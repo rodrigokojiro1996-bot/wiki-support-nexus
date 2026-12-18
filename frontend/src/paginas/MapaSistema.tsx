@@ -198,20 +198,25 @@ export default function MapaSistema() {
         <section className="painel ficha" aria-label="Ficha da tela">
           {menuSel ? (
             <div className="painel-corpo boas-vindas">
+              <p className="eyebrow">{nomeModulo} · Menu</p>
               <h1>{menuSel.titulo}</h1>
-              <p>Este é um menu do sistema, não uma tela. Escolha uma das opções dele:</p>
+              <p className="intro">Este é um menu do sistema, não uma tela. Escolha uma das opções dele:</p>
               <div className="chips">{menuSel.itens.map(f => (
                 <button key={f.id} type="button" className="chip" onClick={() => escolher(f.id)}>{f.titulo}{f.atalho && <kbd>{f.atalho}</kbd>}</button>
               ))}</div>
             </div>
           ) : !ficha ? (
             <div className="painel-corpo boas-vindas">
+              <p className="eyebrow">{nomeModulo} · Visão geral</p>
               <h1>Escolha uma tela do {nomeModulo}</h1>
-              <p>Os menus à esquerda seguem a barra do sistema. Ao escolher um item, aparecem o caminho, os manuais, as tabelas do banco que a tela usa e como essas tabelas se ligam.</p>
+              <p className="intro">Os menus à esquerda seguem a barra do sistema. Ao escolher um item, aparecem o caminho, os manuais, as tabelas do banco que a tela usa e como essas tabelas se ligam.</p>
               <ul className="numeros">
-                <li><b>{resumo.total}</b><span>telas mapeadas</span></li>
-                <li><b>{resumo.comTabela}</b><span>com tabelas vinculadas</span></li>
-                <li><b>{resumo.aDetalhar}</b><span>submenus a detalhar</span></li>
+                <li><b>{resumo.total}</b><span>telas mapeadas</span><small>Cada uma com o caminho, os manuais e os chamados dela.</small>
+                  <em>Menu do {nomeModulo}</em></li>
+                <li><b>{resumo.comTabela}</b><span>com tabelas vinculadas</span><small>O diagrama mostra como as tabelas da tela se ligam.</small>
+                  <em>{resumo.total ? Math.round((resumo.comTabela / resumo.total) * 100) : 0}% das telas</em></li>
+                <li className={resumo.aDetalhar ? 'destaque' : undefined}><b>{resumo.aDetalhar}</b><span>submenus a detalhar</span>
+                  <small>As opções deles ainda não foram mapeadas.</small><em>{resumo.aDetalhar ? 'Falta mapear' : 'Tudo mapeado'}</em></li>
               </ul>
               {inicio && (
                 <button type="button" className="btn btn-primario" onClick={() => escolher(inicio.id)}>
@@ -237,9 +242,9 @@ export default function MapaSistema() {
                 {ficha.tela_codigo && <span className="tela-cod" title="Código da janela no sistema">{ficha.tela_codigo}</span>}
               </h1>
               <p className="caminho-completo"><span>Caminho</span>{caminhoTexto(nomeModulo, ficha.caminho)}</p>
-              {aDetalhar && <p className="alerta">As opções deste submenu ainda não foram mapeadas. O manual e as tabelas ficam aqui
+              {aDetalhar && <p className="alerta"><b>Submenu a detalhar</b>As opções deste submenu ainda não foram mapeadas. O manual e as tabelas ficam aqui
                 enquanto isso; quando as opções forem detalhadas, dá para levar o manual para a tela certa.</p>}
-              {ficha.desabilitado && <p className="alerta">Este item aparece desabilitado no menu do {nomeModulo}.</p>}
+              {ficha.desabilitado && <p className="alerta"><b>Item desabilitado</b>Este item aparece desabilitado no menu do {nomeModulo}.</p>}
               <div className="abas" role="tablist" aria-label="Seções da ficha">
                 <button type="button" role="tab" aria-selected={aba !== 'tabelas'} onClick={() => mudarAba('geral')}>Visão geral</button>
                 <button type="button" role="tab" aria-selected={aba === 'tabelas'} onClick={() => mudarAba('tabelas')}>Tabelas <span className="qtd">{ficha.tabelas.length}</span></button>
