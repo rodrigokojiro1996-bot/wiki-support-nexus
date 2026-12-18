@@ -63,10 +63,11 @@ serve para rodar o projeto sem nenhum banco real. Os módulos Retaguarda e Finan
 - Telas que usam a tabela e manuais que a citam.
 
 **Manuais**
-- Modelo visual próprio: faixa lateral, traço de destaque, sumário automático, seções numeradas, OBS, notas,
-  blocos SQL e prints.
-- Exibem o caminho da tela no sistema.
-- Botão "Exportar PDF": gera um A4 com cabeçalho, rodapé e número de página.
+- Em slides de 1920×1080: capa, visão geral (um cartão por seção, com link), um slide por passo, com as instruções à
+  esquerda e o print à direita, e o fechamento com o contato do suporte. O que não cabe segue num slide de
+  continuação. No celular, os mesmos slides viram uma página corrida.
+- A capa exibe o caminho da tela no sistema, o código, a versão e a data da última alteração.
+- Botão "Exportar PDF": um slide por página.
 
 **Editor de manuais**
 - Na Visão geral, uma tela sem manual mostra "Criar manual para esta tela"; nas que já têm, "+ Novo manual". Na
@@ -214,7 +215,7 @@ pytest.ini                 configuração dos testes (rodar na raiz)
 
 **Playwright + Microsoft Edge (PDF)**
 - O PDF é gerado a partir da mesma página que o usuário vê, então tela e PDF nunca divergem.
-- Usa o motor do navegador (Chromium), com cabeçalho e rodapé repetidos e número de página.
+- Usa o motor do navegador (Chromium): cada slide de 1920×1080 é uma página, sem margens.
 - Usa o Edge já instalado no Windows (`channel="msedge"`), sem baixar outro navegador. No Linux/Docker, troque
   `NEXUS_PDF_CANAL` para `chromium` e instale com `playwright install chromium`.
 - Sem o gerador disponível, o frontend recorre à impressão do navegador ("Salvar como PDF").
@@ -245,12 +246,13 @@ pytest.ini                 configuração dos testes (rodar na raiz)
 - O manual precisa de um layout fiel na tela e na impressão (regras `@page` e `@media print`). CSS escrito à mão
   dá esse controle.
 - Fontes empacotadas no build (`@fontsource-variable/inter` e `jetbrains-mono`): sem depender do Google Fonts.
-  O manual usa Segoe UI/Consolas (Windows), com Liberation Sans/Mono como alternativa no Linux.
+  O manual usa Segoe UI/Consolas (Windows); no Linux, Selawik (`@fontsource/selawik`, mesmas medidas da Segoe UI,
+  também no build) e Liberation Mono.
 - Identidade visual da rede Farmácias Associadas, em variáveis (`app.css` e `documento.css`): turquesa
   `#00B2A9` (Pantone 326C) e laranja `#F36F21` (a cor exata do logo). Botões principais em laranja com letra
   branca, mesmo abaixo do contraste AA: regra da marca, a pedido do marketing. Texto, links e foco em turquesa
   escuro `#007A73`; destaque do diagrama em laranja. Fonte Inter, a mesma dos outros sistemas da rede. Logo,
-  favicon e ícones dos módulos em `frontend/public/marca/`; o PDF embute o logo no cabeçalho.
+  favicon e ícones dos módulos em `frontend/public/marca/`.
   Tamanhos de janela (fim do `app.css`): sem rolagem horizontal de 360 a 2560 px e com zoom de 200%; alvos de toque
   de 44 px no celular e em telas de toque; topo em duas linhas abaixo de 1100 px; em telas a partir de 1800 px o
   conteúdo cresce com `zoom` (menos no diagrama, onde o zoom atrapalharia o arrastar do React Flow).
@@ -360,15 +362,26 @@ API recusa um segundo manual da tela (409); a página do manual da tela lista os
 3. Ao salvar: código novo no padrão do módulo (`PDV.001`, `PDV.002`…), ou versão +0.1 na edição; senhas
    mascaradas e tabelas citadas detectadas com as mesmas regras do importador (`app/servicos/limpeza.py`); os
    prints do rascunho vão para `dados/imagens/<código>/NN.ext`.
-4. A hora da gravação, em Brasília, vai para `alterado_em` e aparece no rodapé do manual e do PDF como
+4. A hora da gravação, em Brasília, vai para `alterado_em` e aparece na capa do manual e do PDF como
    "Manual alterado em DD/MM/AAAA às HH:MM".
 5. O manual é gravado em `dados/manuais/<código>.json` com `"editado": true` (o importador não sobrescreve) e no
    banco na mesma hora. Editar um manual de exemplo grava a cópia em `dados/manuais/`, que passa a valer.
 
 ### 7.6 Exportação de PDF
 O botão chama `GET /api/manuais/{código}/pdf`. O backend abre a rota `/manuais/{código}/imprimir` no Edge
-headless (no endereço de `NEXUS_FRONTEND`) e gera um A4 com cabeçalho, marca e rodapé com número de página. Em
+headless (no endereço de `NEXUS_FRONTEND`), espera `data-pronto` e gera uma página de 1920×1080 px por slide. Em
 desenvolvimento o endereço é o Vite (5173); em produção, a própria API (8010).
+
+Como o manual vira slides (`frontend/src/componentes`):
+- `slides.ts` (sem DOM, com testes) monta os slides: seção = etapa; subtítulo abre um slide e vira o título dele; a
+  imagem vai para o cartão do slide das instruções que a antecedem, e outra imagem abre outro slide. OBS e notas no
+  fim ficam no pé da coluna. Cada slide com instruções conta em "Passo X de N"; continuação não conta.
+- `Documento.tsx` desenha uma cópia invisível de cada slide, mede o texto e divide o que não cabe: entre blocos; se
+  o bloco sozinho não cabe, entre parágrafos, itens ou linhas; por último, entre frases. Só mede de novo o slide
+  que mudou (a prévia do editor atualiza a cada tecla) ou quando a fonte chega depois. `data-pronto` só aparece com
+  os slides divididos, as fontes e os prints carregados.
+- Os pedaços de um bloco levam o mesmo `data-secao`/`data-bloco`: o painel ao lado do diagrama junta o texto deles
+  para guardar, achar e destacar trechos. Número do passo e "Atenção." (`data-fora`) não entram no texto guardado.
 
 ### 7.7 Métricas e cobertura
 A API publica em `/metrics` as métricas técnicas (requisições, tempo de resposta, PDF) e as de cobertura da wiki
@@ -505,6 +518,7 @@ Depois copie `backend/modulos.exemplo.json` para `backend/modulos.json` (fora do
 |---|---|---|
 | `NEXUS_FRONTEND` | `http://localhost:5173` | onde o gerador de PDF abre a página de impressão |
 | `NEXUS_PDF_CANAL` | `msedge` | navegador do Playwright (`chromium` no Linux/Docker) |
+| `NEXUS_SUPORTE_WHATSAPP` | vazio | telefone do último slide dos manuais; vazio, aparecem só os logos |
 
 
 ## 11. Testes

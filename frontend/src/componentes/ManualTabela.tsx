@@ -5,7 +5,6 @@ import { api } from '../api';
 import Documento from './Documento';
 import type { Manual, MenuFicha, ParteTrecho, Relacao, TrechoManual } from '../tipos';
 
-const LARGURA_DOC = 794; // 210 mm do .doc em px: o manual encolhe para caber no painel
 const DESTAQUE = 'nexus-trecho';
 
 type Props = {
@@ -15,32 +14,35 @@ type Props = {
 // trecho selecionado no manual: uma parte por bloco que a seleção pega (rect: onde está, para a pergunta abrir junto)
 type Selecao = { partes: ParteTrecho[]; texto: string; rect: DOMRect } | { erro: string };
 
+/** Nós de texto do manual dentro de `el`, sem o que o layout acrescenta (número do passo, "Atenção."…). */
+function textosDe(el: Element): Text[] {
+  const nos: Text[] = [];
+  const andar = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = andar.nextNode(); n; n = andar.nextNode()) if (!n.parentElement?.closest('[data-fora]')) nos.push(n as Text);
+  return nos;
+}
+
 /**
  * Divide a seleção pelos blocos do manual (passos, parágrafos, observações...): cada bloco que ela toca vira uma parte
- * com o pedaço selecionado dele. Texto fora dos blocos (títulos de seção, capa) não entra.
+ * com o pedaço selecionado dele. Texto fora dos blocos (títulos de seção, capa) não entra. Um bloco longo pode estar
+ * em mais de um slide: os pedaços dele voltam a ser um texto só.
  */
 function partesDaSelecao(selecao: Range, raiz: HTMLElement): ParteTrecho[] {
-  const partes: ParteTrecho[] = [];
+  const partes = new Map<string, ParteTrecho>();
   raiz.querySelectorAll<HTMLElement>('[data-bloco]').forEach(el => {
     if (!selecao.intersectsNode(el)) return;
-    const r = document.createRange();
-    r.selectNodeContents(el);
-    if (selecao.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(selecao.startContainer, selecao.startOffset);
-    if (selecao.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(selecao.endContainer, selecao.endOffset);
-    // o número do passo ("1.2.") fica de fora: se o manual for renumerado, o trecho continua sendo achado
-    const numero = el.querySelector('.doc-passo-n');
-    if (numero?.nextSibling) {
-      const texto = document.createRange();
-      texto.setStartBefore(numero.nextSibling);
-      if (r.compareBoundaryPoints(Range.START_TO_START, texto) < 0) {
-        if (r.comparePoint(texto.startContainer, texto.startOffset) > 0) return; // só o número foi selecionado
-        r.setStart(texto.startContainer, texto.startOffset);
-      }
+    let texto = '';
+    for (const no of textosDe(el)) {
+      if (!selecao.intersectsNode(no)) continue;
+      texto += no.data.slice(no === selecao.startContainer ? selecao.startOffset : 0, no === selecao.endContainer ? selecao.endOffset : undefined);
     }
-    const texto = r.toString().replace(/\s+/g, ' ').trim();
-    if (texto) partes.push({ secao: Number(el.dataset.secao), bloco: Number(el.dataset.bloco), texto });
+    if (!texto) return;
+    const chave = `${el.dataset.secao}|${el.dataset.bloco}`;
+    const parte = partes.get(chave);
+    if (parte) parte.texto += texto;
+    else partes.set(chave, { secao: Number(el.dataset.secao), bloco: Number(el.dataset.bloco), texto });
   });
-  return partes;
+  return [...partes.values()].map(p => ({ ...p, texto: p.texto.replace(/\s+/g, ' ').trim() })).filter(p => p.texto);
 }
 
 const juntar = (partes: { texto: string }[]) => partes.map(p => p.texto).join(' … ');
@@ -49,29 +51,49 @@ const onde = (partes: { secao: number }[]) => {
   return s.length === 1 ? `seção ${s[0]}` : `seções ${s[0]} a ${s[s.length - 1]}`;
 };
 
-/** Acha `texto` (espaços normalizados) dentro de `raiz` e devolve o Range dele no DOM. */
-function acharTrecho(raiz: Element, texto: string): Range | null {
-  const nos: Text[] = [];
-  const andar = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT);
-  for (let n = andar.nextNode(); n; n = andar.nextNode()) nos.push(n as Text);
-  // texto corrido com os espaços juntados, e de onde veio cada caractere
+/**
+ * Acha `texto` (espaços normalizados) nos elementos, lidos como um texto corrido, e devolve um Range por elemento: o
+ * bloco dividido em slides não destaca o que está entre um slide e outro.
+ */
+function acharTrecho(elementos: HTMLElement[], texto: string): Range[] {
   let corrido = '';
-  const origem: { no: Text; i: number }[] = [];
-  nos.forEach(no => {
-    for (let i = 0; i < no.data.length; i++) {
-      const c = /\s/.test(no.data[i]) ? ' ' : no.data[i];
-      if (c === ' ' && corrido.endsWith(' ')) continue;
-      corrido += c;
-      origem.push({ no, i });
+  const origem: { el: HTMLElement; no: Text; i: number }[] = []; // de onde veio cada caractere
+  for (const el of elementos) {
+    for (const no of textosDe(el)) {
+      for (let i = 0; i < no.data.length; i++) {
+        const c = /\s/.test(no.data[i]) ? ' ' : no.data[i];
+        if (c === ' ' && corrido.endsWith(' ')) continue;
+        corrido += c;
+        origem.push({ el, no, i });
+      }
     }
-  });
+  }
   const pos = corrido.indexOf(texto);
-  if (pos < 0) return null;
-  const ini = origem[pos], fim = origem[pos + texto.length - 1];
-  const r = document.createRange();
-  r.setStart(ini.no, ini.i);
-  r.setEnd(fim.no, fim.i + 1);
-  return r;
+  if (pos < 0 || !texto) return [];
+  const ranges: Range[] = [];
+  let dono: HTMLElement | null = null;
+  for (const { el, no, i } of origem.slice(pos, pos + texto.length)) {
+    if (el !== dono) {
+      dono = el;
+      ranges.push(document.createRange());
+      ranges[ranges.length - 1].setStart(no, i);
+    }
+    ranges[ranges.length - 1].setEnd(no, i + 1);
+  }
+  return ranges;
+}
+
+/** O trecho salvo no manual de agora: no bloco dele ou, se o bloco mudou de lugar, em qualquer outro. */
+function localizar(raiz: HTMLElement, t: { secao: number; bloco: number; texto: string }): Range[] {
+  // trechos guardados com o layout anterior podem começar pelo rótulo da observação ("OBS¹: ")
+  const semRotulo = t.texto.replace(/^OBS[¹²³⁴-⁹]*: ?/, '');
+  for (const texto of new Set([t.texto, semRotulo])) {
+    for (const onde of [`[data-secao="${t.secao}"][data-bloco="${t.bloco}"]`, '[data-bloco]']) {
+      const r = acharTrecho([...raiz.querySelectorAll<HTMLElement>(onde)], texto);
+      if (r.length) return r;
+    }
+  }
+  return [];
 }
 
 /** Balão da pergunta: logo abaixo do trecho selecionado (acima, se não couber), sempre dentro da janela. */
@@ -85,7 +107,7 @@ function PerguntaTrecho({ rect, children }: { rect: DOMRect; children: React.Rea
     const abaixo = rect.bottom + 10 + h <= window.innerHeight - 8;
     setPos({
       left: Math.max(8, Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - 8)),
-      top: abaixo ? rect.bottom + 10 : Math.max(8, rect.top - 10 - h),
+      top: Math.max(8, Math.min(abaixo ? rect.bottom + 10 : rect.top - 10 - h, window.innerHeight - 8 - h)),
     });
   }, [rect]);
   return (
@@ -124,7 +146,8 @@ export default function ManualTabela({ manuais, tabela, relacoes, onFicha }: Pro
   const [pressionando, setPressionando] = useState(false);
   const [aviso, setAviso] = useState('');
   const doc = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(0.6);
+  const [paginado, setPaginado] = useState(0); // os slides foram refeitos: o destaque é procurado de novo
+  const aoPaginar = useCallback(() => setPaginado(n => n + 1), []);
 
   useEffect(() => {
     if (!codigo) return;
@@ -139,15 +162,6 @@ export default function ManualTabela({ manuais, tabela, relacoes, onFicha }: Pro
       .catch(e => setErro((e as Error).message));
   }, [codigo, tabela]);
   useEffect(() => { setSelecao(null); setErro(''); recarregar(); }, [recarregar]);
-
-  // o manual (A4) encolhe para a largura do painel
-  useEffect(() => {
-    const el = doc.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setZoom(Math.min(1, Math.max(0.35, (el.clientWidth - 4) / LARGURA_DOC))));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // seleção dentro do manual: pode pegar quantos passos, parágrafos e seções a pessoa quiser
   useEffect(() => {
@@ -187,9 +201,8 @@ export default function ManualTabela({ manuais, tabela, relacoes, onFicha }: Pro
     const faltam = new Set<number>();
     const ranges: Range[] = [];
     trechos.forEach(t => {
-      const bloco = raiz.querySelector(`[data-secao="${t.secao}"][data-bloco="${t.bloco}"]`);
-      const r = (bloco && acharTrecho(bloco, t.texto)) || acharTrecho(raiz, t.texto); // o bloco pode ter mudado de lugar
-      if (r) ranges.push(r); else faltam.add(t.id);
+      const achados = localizar(raiz, t);
+      if (achados.length) ranges.push(...achados); else faltam.add(t.id);
     });
     setPerdidos(faltam);
     const Highlight = (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
@@ -201,7 +214,7 @@ export default function ManualTabela({ manuais, tabela, relacoes, onFicha }: Pro
       centralizarNoPainel(blocoDe(ranges[0].startContainer));
     }
     return () => { destaques?.delete(DESTAQUE); };
-  }, [manual, trechos, carregadoPara, codigo, tabela]);
+  }, [manual, trechos, carregadoPara, codigo, tabela, paginado]);
 
   const validar = async () => {
     if (!selecao || 'erro' in selecao) return;
@@ -245,7 +258,8 @@ export default function ManualTabela({ manuais, tabela, relacoes, onFicha }: Pro
   };
   const irPara = (t: TrechoManual) => {
     const raiz = doc.current;
-    const bloco = raiz?.querySelector(`[data-secao="${t.secao}"][data-bloco="${t.bloco}"]`);
+    const [r] = raiz ? localizar(raiz, t) : [];
+    const bloco = r ? blocoDe(r.startContainer) : raiz?.querySelector(`[data-secao="${t.secao}"][data-bloco="${t.bloco}"]`);
     bloco?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
@@ -293,7 +307,7 @@ export default function ManualTabela({ manuais, tabela, relacoes, onFicha }: Pro
       )}
 
       <div className="mt-doc" ref={doc} onPointerDown={() => { setPressionando(true); setAviso(''); }}>
-        {manual ? <div style={{ zoom }}><Documento manual={manual} /></div> : <p className="vazio">Carregando o manual…</p>}
+        {manual ? <Documento fluirEstreito manual={manual} aoPaginar={aoPaginar} /> : <p className="vazio">Carregando o manual…</p>}
       </div>
 
       <div className="secao">

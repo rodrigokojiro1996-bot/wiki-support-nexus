@@ -1,96 +1,147 @@
-import { cloneElement, type ReactElement } from 'react';
-import { caminhoTexto } from '../api';
-import type { Bloco, Manual } from '../tipos';
-import Marca from './Marca';
-import { textoRodape } from '../dataHora';
-import { blocoRico, inline, linhas } from './textoRico';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import type { Manual } from '../tipos';
+import { montarPlano, paginarSlide, visaoGeral, type Medida, type Modo, type Pagina } from './slides';
+import { Capa, classeDeMedicao, Fechamento, Medidor, SlidePasso, VisaoGeral } from './SlidesManual';
 
-const SOBRESCRITO = ['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+const LARGURA = 1920;
+const BASE = 1004; // fim da área de conteúdo do slide: o mesmo pé do cartão do print
+const CELULAR = '(max-width: 720px)';
+const ESTREITO = 720; // largura em que o slide reduzido deixa de ser legível
 
-function Blocos({ secao, blocos }: { secao: number; blocos: Bloco[] }) {
-  let passo = 0, obs = 0;
-  return (
-    <>
-      {blocos.map((b, i) => {
-        // onde o bloco está: o painel do manual ao lado do diagrama acha e destaca os trechos ligados às tabelas
-        const onde = { 'data-secao': secao, 'data-bloco': i };
-        switch (b.tipo) {
-          case 'passo':
-            passo++;
-            return <p key={i} className="doc-passo" {...onde}><span className="doc-passo-n">{b.rotulo ?? `${secao}.${passo}`}.</span><span>{linhas(b.texto)}</span></p>;
-          case 'subtitulo':
-            return <h3 key={i} className="doc-subtitulo" {...onde}>{inline(b.texto)}</h3>;
-          case 'sql':
-            return <pre key={i} className="doc-sql" {...onde}>{b.texto}</pre>;
-          case 'obs':
-            return <p key={i} className="doc-obs" {...onde}>OBS{SOBRESCRITO[obs++] ?? ''}: {linhas(b.texto)}</p>;
-          case 'nota':
-            return <aside key={i} className="doc-nota" {...onde}>{blocoRico(b.texto, 'doc-nota-corpo')}</aside>;
-          case 'texto':
-            return cloneElement(blocoRico(b.texto, 'doc-texto') as ReactElement<Record<string, unknown>>, { key: i, ...onde });
-          case 'imagem':
-            return (
-              <figure key={i} className="doc-figura" {...onde}>
-                {b.arquivo
-                  ? <img src={`/api/imagens/${b.arquivo.split('/').map(encodeURIComponent).join('/')}`} alt={b.legenda || 'Print da tela'} loading="eager" />
-                  : <div className="doc-figura-pendente"><b>Print pendente</b><span>{b.legenda}</span></div>}
-                {b.arquivo && b.legenda && <figcaption>{b.legenda}</figcaption>}
-              </figure>
-            );
-        }
-      })}
-    </>
-  );
+type Props = {
+  manual: Manual;
+  fluirEstreito?: boolean; // em coluna estreita (painel ao lado do diagrama) usa a página corrida do celular
+  aoPaginar?: () => void; // os slides mudaram na tela: quem guarda posições do texto (destaques) procura de novo
+  aoTerminar?: () => void; // paginação, fontes e prints prontos: o PDF já pode sair
+};
+
+/** Mede a cópia invisível de um slide com a coluna na largura do modo. */
+function medirSlide(el: HTMLElement, modo: Modo): { medidas: Medida[]; disponivel: number } {
+  el.className = classeDeMedicao(modo);
+  const caixa = el.getBoundingClientRect();
+  const escala = caixa.width / LARGURA || 1; // telas grandes têm `zoom` na página
+  const coluna = el.querySelector('.doc-coluna')!;
+  const blocos = new Map<Element, DOMRect>();
+  const bruto = [...coluna.querySelectorAll('[data-a]')].map(a => {
+    const b = a.closest('[data-b]')!;
+    if (!blocos.has(b)) blocos.set(b, b.getBoundingClientRect());
+    const rs = a.getClientRects(), bloco = blocos.get(b)!;
+    return { b, topo: (rs[0] ?? bloco).top, base: (rs[rs.length - 1] ?? bloco).bottom };
+  });
+  // respiro da caixa em volta do texto: volta a existir em cada pedaço do bloco
+  const respiro = new Map([...blocos].map(([b, r]) => {
+    const meus = bruto.filter(x => x.b === b);
+    return [b, { antes: Math.max(0, meus[0].topo - r.top), depois: Math.max(0, r.bottom - meus[meus.length - 1].base) }];
+  }));
+  return {
+    medidas: bruto.map(x => ({
+      topo: x.topo / escala, base: x.base / escala,
+      antes: respiro.get(x.b)!.antes / escala, depois: respiro.get(x.b)!.depois / escala,
+    })),
+    disponivel: BASE - (coluna.getBoundingClientRect().top - caixa.top) / escala,
+  };
 }
 
 /**
- * Manual no modelo visual do Support Nexus (faixa lateral, cabeçalho com a marca, traço de destaque, sumário, seções numeradas).
- * Em PDF, cabeçalho e rodapé vêm do gerador (repetidos em todas as páginas, com número).
+ * Manual no layout de slides 1920×1080 (capa, visão geral, um slide por passo, fechamento): o mesmo na tela, na prévia
+ * do editor, na impressão e no PDF. O que não cabe num slide segue num de continuação, com a medida real do texto.
+ * No celular, e no painel estreito ao lado do diagrama, os slides viram uma página corrida.
  */
-export default function Documento({ manual }: { manual: Manual }) {
-  const caminho = manual.caminho.length ? caminhoTexto(manual.modulo_nome, manual.caminho) : null;
+function Documento({ manual, fluirEstreito = false, aoPaginar, aoTerminar }: Props) {
+  const plano = useMemo(() => montarPlano(manual), [manual]);
+  const raiz = useRef<HTMLElement>(null);
+  const medidor = useRef<HTMLDivElement>(null);
+  const paginas = useRef(new Map<string, Pagina[]>()); // por chave do slide: digitar no editor só mede o que mudou
+  const [revisao, setRevisao] = useState(0);
+  const [celular, setCelular] = useState(() => matchMedia(CELULAR).matches);
+  const [imprimindo, setImprimindo] = useState(false);
+  // aba Prévia fechada (display: none): não há o que medir; mede quando ela abrir
+  const [visivel, setVisivel] = useState(true);
+  const [estreito, setEstreito] = useState(false);
+  const fluido = (celular || (fluirEstreito && estreito)) && !imprimindo;
+  const pendentes = fluido ? [] : plano.slides.filter((s, i) => !paginas.current.has(s.chave) && plano.slides.findIndex(x => x.chave === s.chave) === i);
+
+  useLayoutEffect(() => {
+    // a fonte chegou depois da medição: mede tudo de novo
+    const chegou = (e: Event) => {
+      if (!(e as FontFaceSetLoadEvent).fontfaces.some(f => /selawik/i.test(f.family))) return;
+      paginas.current.clear();
+      setRevisao(r => r + 1);
+    };
+    const mq = matchMedia(CELULAR);
+    const mudou = () => setCelular(mq.matches);
+    // imprimir do celular também sai em slides
+    const antes = () => flushSync(() => setImprimindo(true));
+    const depois = () => setImprimindo(false);
+    document.fonts.addEventListener('loadingdone', chegou);
+    mq.addEventListener('change', mudou);
+    window.addEventListener('beforeprint', antes);
+    window.addEventListener('afterprint', depois);
+    return () => {
+      document.fonts.removeEventListener('loadingdone', chegou);
+      mq.removeEventListener('change', mudou);
+      window.removeEventListener('beforeprint', antes);
+      window.removeEventListener('afterprint', depois);
+    };
+  }, []);
+
+  // os slides acompanham a largura disponível
+  useLayoutEffect(() => {
+    const el = raiz.current!;
+    const ajustar = () => {
+      setVisivel(el.clientWidth > 0);
+      setEstreito(el.clientWidth > 0 && el.clientWidth <= ESTREITO);
+      if (el.clientWidth) el.style.setProperty('--escala', String(el.clientWidth / LARGURA));
+    };
+    ajustar();
+    const ro = new ResizeObserver(ajustar);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!pendentes.length || !medidor.current || !raiz.current!.clientWidth) return;
+    const copias = new Map([...medidor.current.children].map(el => [(el as HTMLElement).dataset.medir, el as HTMLElement]));
+    const uteis = new Set(plano.slides.map(s => s.chave));
+    for (const k of paginas.current.keys()) if (!uteis.has(k)) paginas.current.delete(k);
+    for (const s of pendentes) paginas.current.set(s.chave, paginarSlide(s, modo => medirSlide(copias.get(s.chave)!, modo)));
+    setRevisao(r => r + 1); // já medidos: no próximo desenho não há pendentes
+  });
+
+  const pronto = !pendentes.length;
+  useLayoutEffect(() => { if (pronto) aoPaginar?.(); }, [pronto, plano, revisao, fluido, aoPaginar]);
+
+  useEffect(() => {
+    if (!pronto || !aoTerminar) return;
+    let valeu = true;
+    (async () => {
+      await document.fonts.ready;
+      await Promise.all([...raiz.current!.querySelectorAll('img')].map(i => i.decode().catch(() => undefined)));
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (valeu) aoTerminar();
+    })();
+    return () => { valeu = false; };
+  }, [pronto, plano, revisao, aoTerminar]);
+
+  const visao = visaoGeral(plano.etapas);
+  const grupos = fluido ? [plano.etapas] : visao.grupos;
   return (
-    <article className="doc">
-      <div className="doc-faixa" aria-hidden="true"><i /><i /><i /></div>
-
-      <header className="doc-cab">
-        <div>
-          <b>Support Nexus – Base de conhecimento</b>
-          <span>{manual.modulo_nome}{manual.tipo === 'chamado' ? ' · Chamado frequente' : ''}</span>
+    <article className={`doc${fluido ? ' fluido' : ''}`} ref={raiz}>
+      <Capa manual={manual} plano={plano} />
+      {grupos.map((g, i) => <VisaoGeral key={i} grupo={g} estilo={visao.estilo} total={plano.etapas.length} continua={i > 0} />)}
+      {plano.slides.flatMap((s, i) => {
+        const ps: Pagina[] = fluido ? [{ modo: 'fluida', colunas: [[0, s.atomos.length]] }] : paginas.current.get(s.chave) ?? [];
+        return ps.map((p, j) => <SlidePasso key={`${i}-${j}`} slide={s} plano={plano} pagina={p} primeira={j === 0} />);
+      })}
+      <Fechamento whatsapp={manual.suporte_whatsapp} />
+      {visivel && pendentes.length > 0 && (
+        <div className="doc-medidor" aria-hidden="true" ref={medidor}>
+          {pendentes.map(s => <Medidor key={s.chave} slide={s} plano={plano} />)}
         </div>
-        <Marca />
-      </header>
-
-      <div className="doc-corpo">
-        <div className="doc-traco" />
-        <h1 className="doc-titulo">{manual.titulo}</h1>
-        {manual.subtitulo && <p className="doc-sub">{manual.subtitulo}</p>}
-
-        <p className="doc-versao">Versão do documento: {manual.versao} - {manual.codigo}</p>
-        {caminho && (
-          <p className="doc-caminho"><span className="doc-caminho-rot">Caminho:</span> {caminho}</p>
-        )}
-
-        <h2 className="doc-sumario-tit">Sumário</h2>
-        <ol className="doc-sumario">
-          {manual.secoes.map((s, i) => (
-            <li key={i}><a href={`#secao-${i + 1}`}><span>{i + 1}. {s.titulo}</span><i /></a></li>
-          ))}
-        </ol>
-
-        {manual.secoes.map((s, i) => (
-          <section key={i} id={`secao-${i + 1}`} className="doc-secao">
-            <h2 className="doc-secao-tit">{i + 1}. {s.titulo}.</h2>
-            <Blocos secao={i + 1} blocos={s.blocos} />
-          </section>
-        ))}
-      </div>
-
-      <footer className="doc-rod">
-        <span className="doc-rod-n">1</span>
-        <span className="doc-rod-linha" />
-        <span className="doc-rod-txt">{textoRodape(manual.alterado_em)}</span>
-      </footer>
+      )}
     </article>
   );
 }
+
+export default memo(Documento);

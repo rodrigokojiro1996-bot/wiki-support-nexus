@@ -4,6 +4,10 @@ import { BrowserRouter, Route, Routes } from 'react-router-dom';
 // fontes da interface empacotadas no build: funcionam sem internet e não consultam o Google a cada acesso
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
+// manual: mesmas medidas da Segoe UI, para o PDF sair igual no servidor Linux
+import '@fontsource/selawik/400.css';
+import '@fontsource/selawik/600.css';
+import '@fontsource/selawik/700.css';
 import './estilo/app.css';
 import './estilo/documento.css';
 import './estilo/fluido.css';

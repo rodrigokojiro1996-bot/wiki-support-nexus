@@ -66,8 +66,8 @@ imagem nova e recriar o contêiner", sem medo de perder manuais.
   necessárias (inclusive a fonte de emoji). O `--no-shell` pula o "headless shell", um segundo navegador que o
   canal `chromium` não usa: 273 MB a menos (imagem de 1,9 GB para 1,5 GB).
 - **Fontes.** A interface leva Inter e JetBrains Mono no próprio build (pacotes `@fontsource-variable`), sem
-  depender do Google Fonts. O manual usa Segoe UI e Consolas, que são da Microsoft e não existem no Linux: no
-  contêiner o PDF sai com as equivalentes abertas Liberation Sans e Liberation Mono (mesmas medidas). O gerador
+  depender do Google Fonts. O manual usa Segoe UI, que é da Microsoft e não existe no Linux: o build leva também a
+  Selawik (`@fontsource/selawik`), aberta e com as mesmas medidas, e é com ela que o PDF sai no contêiner. O gerador
   espera `document.fonts.ready` antes de imprimir.
 - **Limpeza do `apt` no mesmo `RUN`.** Cada `RUN` vira uma camada; apagar a lista de pacotes num `RUN` seguinte não
   diminui a imagem, porque ela já ficou gravada na camada anterior.
@@ -270,7 +270,7 @@ digest no `Dockerfile`, rode `pytest -q` e `npm run build` localmente e depois `
 |---|---|---|
 | `docker: command not found` / `error during connect` | Docker Desktop fechado ou não instalado | Abra o Docker Desktop e espere a baleia ficar verde |
 | `CERTIFICATE_VERIFY_FAILED` / `No matching distribution found` no build | Antivírus ou proxy inspecionando HTTPS | [Seção 4.1](#41-build-atrás-de-antivírus-ou-proxy-que-inspeciona-https) |
-| PDF do contêiner com fonte diferente do Windows | Segoe UI e Consolas não existem no Linux | Esperado: sai com Liberation Sans e Liberation Mono ([2.1](#21-dockerfile-duas-etapas-multi-stage-build)) |
+| PDF do contêiner com fonte diferente do Windows | Segoe UI não existe no Linux | Esperado: sai com a Selawik, que tem as mesmas medidas ([2.1](#21-dockerfile-duas-etapas-multi-stage-build)) |
 | `WSL 2 is not installed` / "Não há suporte para WSL2" | WSL2 ou "Plataforma de Máquina Virtual" desligados | [Seção 3](#3-instalar-o-docker-no-windows), passo 1, e reinicie |
 | `Bind for 127.0.0.1:8010 failed: port is already allocated` | `iniciar.ps1` ou outro processo na 8010 | Feche o outro, ou troque o lado esquerdo da porta: `"127.0.0.1:8020:8010"` |
 | `exec /usr/local/bin/nexus-entrypoint: no such file or directory` | `entrypoint.sh` com CRLF (Windows) | `git add --renormalize .` e build de novo; confira o `.gitattributes` |

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from .. import pdf
+from .. import config, pdf
 from ..metricas import IMPORTACAO_DURACAO, IMPORTACOES, PDF_DURACAO, PDF_FALHAS
 from ..servicos import entra, importacao, registro, sessoes
 from ..servicos import manuais as servico
@@ -35,7 +35,7 @@ def manuais(modulo: str | None = None, con=Depends(db)):
 
 @router.get("/manuais/{codigo}")
 def manual(codigo: str, con=Depends(db)):
-    return _manual(con, codigo)
+    return {**_manual(con, codigo), "suporte_whatsapp": config.SUPORTE_WHATSAPP}
 
 
 @router.get("/manuais/{codigo}/pdf")
@@ -46,7 +46,7 @@ def manual_pdf(codigo: str, con=Depends(db)):
     sessao = sessoes.criar(con, "gerador-de-pdf", "", "Gerador de PDF", duracao=120) if entra.login_ligado() else None
     inicio = time.perf_counter()
     try:
-        conteudo = pdf.gerar(codigo, m.get("alterado_em"), sessao)
+        conteudo = pdf.gerar(codigo, sessao)
     except Exception as e:  # sem Edge/Chromium ou frontend fora do ar
         PDF_FALHAS.inc()
         raise HTTPException(503, f"Não foi possível gerar o PDF: {e}") from e

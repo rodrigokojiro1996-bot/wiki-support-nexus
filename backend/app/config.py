@@ -21,6 +21,9 @@ ORIGENS_CORS = ["http://localhost:5173", "http://127.0.0.1:5173"]
 FRONTEND = os.environ.get("NEXUS_FRONTEND", "http://localhost:5173")
 PDF_CANAL = os.environ.get("NEXUS_PDF_CANAL", "msedge")
 
+# telefone do slide de fechamento dos manuais ("Suporte SPA · WhatsApp"); vazio, o slide mostra só os logos
+SUPORTE_WHATSAPP = os.environ.get("NEXUS_SUPORTE_WHATSAPP", "").strip()
+
 # datas que a equipe vê (ex.: "Manual alterado em") são sempre de Brasília, qualquer que seja o fuso do servidor
 FUSO = ZoneInfo("America/Sao_Paulo")
 

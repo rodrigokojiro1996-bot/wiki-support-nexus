@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, caminhoTexto, IMPORTACAO_ACEITA, IMPORTACAO_MAXIMO_MB } from '../api';
 import Documento from '../componentes/Documento';
@@ -12,9 +12,9 @@ type SecaoEd = { id: number; titulo: string; blocos: BlocoEd[] };
 const TIPOS_TEXTO: { tipo: Exclude<TipoBloco, 'imagem'>; rotulo: string; dica: string }[] = [
   { tipo: 'passo', rotulo: 'Passo', dica: 'Um passo do procedimento. Ex.: Acesse **Caixa > Fechamento** (F10).' },
   { tipo: 'texto', rotulo: 'Texto', dica: 'Parágrafo explicativo.' },
-  { tipo: 'subtitulo', rotulo: 'Subtítulo', dica: 'Título de um trecho dentro da seção.' },
-  { tipo: 'obs', rotulo: 'OBS', dica: 'Observação numerada (OBS¹, OBS²…).' },
-  { tipo: 'nota', rotulo: 'Nota', dica: 'Destaque em caixa: um alerta ou dica importante.' },
+  { tipo: 'subtitulo', rotulo: 'Subtítulo', dica: 'Título de um passo: abre um slide novo.' },
+  { tipo: 'obs', rotulo: 'OBS', dica: 'Aviso curto: aparece como "Atenção." no pé do slide.' },
+  { tipo: 'nota', rotulo: 'Nota', dica: 'Destaque em caixa. Primeira linha terminada em ":" vira o rótulo.' },
   { tipo: 'sql', rotulo: 'SQL', dica: 'Comando para o analista copiar. Senhas são mascaradas ao salvar.' }
 ];
 const ROTULO: Record<TipoBloco, string> = { ...Object.fromEntries(TIPOS_TEXTO.map(t => [t.tipo, t.rotulo])), imagem: 'Imagem' } as Record<TipoBloco, string>;
@@ -202,12 +202,13 @@ export default function ManualEditor() {
   }
 
   // ---------- prévia: o mesmo componente dos manuais publicados ----------
-  const previa: Manual | null = contexto && {
+  const previa = useMemo<Manual | null>(() => contexto && {
     codigo: codigo ?? `${contexto.modulo.toUpperCase()}.???`, titulo: titulo || 'Título do manual', subtitulo,
     versao: contexto.versao ? proximaVersao(contexto.versao) : '1.0', modulo: contexto.modulo, modulo_nome: contexto.moduloNome, menu: contexto.menu,
     caminho: contexto.caminho, tabelas: [], fontes, atualizado_em: '', tipo,
     secoes: secoes.map(s => ({ titulo: s.titulo || 'Seção sem título', blocos: s.blocos.map(semId) }))
-  };
+  }, [codigo, contexto, titulo, subtitulo, secoes, fontes, tipo]);
+  const previaAdiada = useDeferredValue(previa); // a digitação não espera os slides
 
   const vazio = (b: BlocoEd) => b.tipo !== 'imagem' && !b.texto.trim();
 
@@ -361,7 +362,7 @@ export default function ManualEditor() {
           </section>
 
           <section className="editor-previa" aria-label="Prévia do manual">
-            {previa && <Documento manual={previa} />}
+            {previaAdiada && <Documento manual={previaAdiada} />}
           </section>
         </main>
       )}

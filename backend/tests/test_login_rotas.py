@@ -176,7 +176,7 @@ def test_pdf_abre_a_impressao_com_sessao_temporaria(web, microsoft, monkeypatch)
     logar(web, microsoft)
     visto = {}
 
-    def gerar(codigo, alterado_em, sessao):
+    def gerar(codigo, sessao):
         con = db.conectar()
         visto["durante"], visto["token"] = sessoes.ler(con, sessao), sessao
         con.close()

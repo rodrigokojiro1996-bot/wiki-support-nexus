@@ -11,6 +11,13 @@ Mudanças de cada versão do Support Nexus. Formato baseado em [Keep a Changelog
   um campo de texto não mexe na seleção.
 
 ### Alterado
+- **Manual em páginas 16:9**, no layout do manual de Nota Fiscal de Venda: capa, visão geral com as etapas, um passo
+  por página com o print ao lado e fechamento. Vale na tela, na prévia do editor, na impressão e no PDF (1920×1080, no
+  lugar do A4). O que não cabe segue numa página de continuação; no celular e no painel ao lado do diagrama, o manual
+  vira uma página corrida.
+- Telas do app na mesma linguagem visual: fundo claro sem degradês, cartões brancos, títulos em Segoe UI/Selawik e a
+  tela de entrar dividida como a capa.
+- Telefone do suporte na última página do manual vem de `NEXUS_SUPORTE_WHATSAPP`; sem ele, ficam só os logos.
 - Ficha da tela mais limpa: a **Visão geral** fica com os manuais da tela, os chamados frequentes e as opções da tela.
   Tudo o que é do banco passou para a aba **Tabelas**: o diagrama e, embaixo, recolhida, "Ligações em lista", com as
   ligações entre as tabelas da tela (validar ou descartar) e as tabelas com que elas também se ligam.

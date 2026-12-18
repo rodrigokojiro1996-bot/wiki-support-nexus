@@ -99,6 +99,7 @@ export default function Historico() {
       <Topo />
       <main className="historico">
         <header className="hist-topo">
+          <p className="eyebrow">Registro da equipe</p>
           <h1>Histórico de alterações</h1>
           <p>Tudo o que foi validado, alterado, salvo ou excluído no Support Nexus, com o nome de quem fez.</p>
         </header>

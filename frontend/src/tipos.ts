@@ -55,6 +55,7 @@ export type Manual = {
   alterado_em?: string | null; // quando alguém salvou pelo editor, hora de Brasília: "AAAA-MM-DD HH:MM:SS"
   tipo?: TipoManual;
   relacionados?: { codigo: string; titulo: string; tipo: TipoManual }[]; // os outros manuais da mesma tela
+  suporte_whatsapp?: string; // telefone do slide de fechamento (NEXUS_SUPORTE_WHATSAPP); vazio = só os logos
 };
 
 /** trecho do manual da tela ligado a uma tabela (selecionado no painel ao lado do diagrama); secao 1.., bloco 0.. */
