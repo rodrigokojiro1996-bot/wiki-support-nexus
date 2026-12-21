@@ -132,11 +132,21 @@ def test_imagens_do_exemplo_continuam_servidas(cliente, banco, monkeypatch):
     assert cliente.get("/api/imagens/..%2F..%2Fnexus.db/x").status_code == 404
 
 
-def test_manual_so_em_tela_final(cliente, con):
-    # menu principal e submenu com opções são só navegação: o manual vai numa tela final
+def test_manual_so_fora_do_menu_principal(cliente, con):
+    # o menu principal é só navegação; a tela final recebe manual
     r = criar(cliente, novo(menu="pdv.caixa"))
     assert r.status_code == 422 and "é um menu, não uma tela" in r.json()["detail"]
     assert criar(cliente, novo(menu=MENU)).status_code == 201
+
+
+def test_manual_em_submenu_com_opcoes(cliente, con):
+    # submenu com opções mapeadas (ex.: uma regra com cadastro e consulta) também recebe manual
+    sub = con.execute("SELECT id FROM menus m WHERE pai IS NOT NULL AND modulo = 'pdv' "
+                      "AND EXISTS (SELECT 1 FROM menus f WHERE f.pai = m.id)").fetchone()
+    assert sub, "o exemplo precisa de um submenu com opções"
+    r = criar(cliente, novo(menu=sub["id"]))
+    assert r.status_code == 201, r.text
+    assert r.json()["codigo"] in {x["codigo"] for x in cliente.get(f"/api/menus/{sub['id']}").json()["manuais"]}
 
 
 def test_manual_em_submenu_a_detalhar(cliente, con):

@@ -5,6 +5,9 @@ Mudanças de cada versão do Support Nexus. Formato baseado em [Keep a Changelog
 ## [Não publicado]
 
 ### Adicionado
+- Submenus com opções (ex.: uma regra com cadastro e consulta) também recebem manual e tabelas: clicar no nome
+  abre a ficha e mostra as opções dele; a seta só abre e fecha. O menu principal (Cadastros, Vendas…) continua só
+  agrupando.
 - Esc tira a seleção da tabela: o destaque no diagrama some e o painel que o clique abriu (manual ou ficha da tabela)
   fecha, também na Visão geral. O que estiver aberto por cima fecha primeiro, num Esc só seu (pergunta de ligar,
   informativo, menu do botão direito, pergunta do trecho do manual, coluna escolhida para ligar), e o Esc dentro de

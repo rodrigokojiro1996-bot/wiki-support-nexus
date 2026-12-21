@@ -19,8 +19,8 @@ type FichaTabela = {
 
 /** tela = item final do menu (sem opções depois dele) */
 const ehTela = (n: MenuNo) => !n.itens.length && !n.submenu;
-/** abre a ficha (manuais e tabelas): a tela final e o submenu "a detalhar" (opções ainda não mapeadas) */
-const temFicha = (n: MenuNo) => !n.itens.length;
+/** abre a ficha (manuais e tabelas): tudo, menos o menu principal (Cadastros, Vendas…), que só agrupa */
+const ehRaiz = (nos: MenuNo[], n: MenuNo) => nos.includes(n);
 
 const contar = (nos: MenuNo[]): { total: number; comTabela: number; aDetalhar: number } =>
   nos.reduce((a, n) => {
@@ -41,7 +41,7 @@ const achar = (nos: MenuNo[], id: string | null): MenuNo | null => {
 /** primeira tela (na ordem do menu) que já tem tabelas vinculadas: o "por onde começar" da tela inicial */
 const primeiraComTabelas = (nos: MenuNo[]): MenuNo | null => {
   for (const n of nos) {
-    if (n.n_tabelas && temFicha(n)) return n;
+    if (n.n_tabelas && !n.itens.length) return n;
     const f = primeiraComTabelas(n.itens);
     if (f) return f;
   }
@@ -163,9 +163,9 @@ export default function MapaSistema() {
 
   const resumo = useMemo(() => contar(menus), [menus]);
   const inicio = useMemo(() => primeiraComTabelas(menus), [menus]);
-  // link direto para um menu (não uma tela): mostra as opções dele em vez da ficha
-  const menuSel = useMemo(() => { const n = achar(menus, selecionado); return n && !temFicha(n) ? n : null; }, [menus, selecionado]);
-  const aDetalhar = useMemo(() => !!achar(menus, selecionado)?.submenu, [menus, selecionado]);
+  // link direto para um menu principal: mostra as opções dele em vez da ficha
+  const menuSel = useMemo(() => { const n = achar(menus, selecionado); return n && ehRaiz(menus, n) && n.itens.length ? n : null; }, [menus, selecionado]);
+  const aDetalhar = useMemo(() => { const n = achar(menus, selecionado); return !!n?.submenu && !n.itens.length; }, [menus, selecionado]);
   const nomesFicha = useMemo(() => new Set(ficha?.tabelas.map(t => t.tabela) ?? []), [ficha]);
   const internas = useMemo(() => ficha?.relacoes.filter(r => nomesFicha.has(r.origem) && nomesFicha.has(r.destino)) ?? [], [ficha, nomesFicha]);
   const externas = useMemo(() => {
@@ -334,7 +334,7 @@ export default function MapaSistema() {
 
               {ficha.filhos.length > 0 && (
                 <div className="secao">
-                  <h3>Opções dentro desta tela ({ficha.filhos.length})</h3>
+                  <h3>Opções dentro deste item ({ficha.filhos.length})</h3>
                   <div className="chips">{ficha.filhos.map(f => <button key={f.id} type="button" className="chip" onClick={() => escolher(f.id)}>{f.titulo}{f.atalho && <kbd>{f.atalho}</kbd>}</button>)}</div>
                 </div>
               )}
